@@ -21,6 +21,38 @@ and renders it readably — as a structured card (default) or by preserving the
 original line breaks. The DSH core is never modified: only slot registrations
 and additive DOM attributes on seat nodes.
 
+After installation, subagent XML answers (`<result status=…>`) render as a
+structured card (or with preserved line breaks) instead of one collapsed line.
+
+## Marketplace listing
+
+Listing statement: This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.
+
+Install (source-only):
+
+```
+dsh plugin --profile web add github:inqus637/dsh-result-render
+```
+
+Note: the NPM package has not been published, so the plugin will not appear in
+the Plugin Hub inside DSH; the search index picks it up by the source command.
+
+Category: Sessions & Messages — Message enhancements
+
+## Screenshots
+
+`wrap` mode — original line breaks preserved:
+
+![wrap mode](screenshots/wrap.png)
+
+`card` mode (default) — structured card:
+
+![card mode](screenshots/card.png)
+
+`off` mode — built-in rendering untouched:
+
+![off mode](screenshots/off.png)
+
 ## Modes
 
 The mode is stored in `localStorage['dsh-result-render:mode']`. If nothing is
