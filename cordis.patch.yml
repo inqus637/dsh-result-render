@@ -1,0 +1,5 @@
+# dsh-result-render bundle: registers the Host half entry so the Web plugin table
+# can find the package and load its Client half (./client.js).
+- insert:
+    - id: dsh-result-render
+      name: dsh-result-render

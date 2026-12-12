@@ -1,0 +1,38 @@
+{
+  "name": "dsh-result-render",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Readable rendering of subagent <result status=\"...\"> XML answers in the DSH Web chat: a default structured card mode, a line-wrap alternative, and a composer toggle.",
+  "type": "module",
+  "main": "host.mjs",
+  "exports": {
+    ".": "./host.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host.mjs",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "render",
+    "xml"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
+  }
+}
