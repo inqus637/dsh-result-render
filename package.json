@@ -1,8 +1,8 @@
 {
   "name": "dsh-result-render",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
-  "description": "Readable rendering of subagent <result status=\"...\"> XML answers in the DSH Web chat: a default structured card mode, a line-wrap alternative, and a composer toggle.",
+  "description": "Readable rendering of subagent <result status=\"...\"> XML answers in the DSH Web chat: a default structured card mode and a composer toggle.",
   "type": "module",
   "main": "host.mjs",
   "exports": {
