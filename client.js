@@ -4,22 +4,19 @@
 // Modes (localStorage['dsh-result-render:mode'], default 'card'; a saved
 // value keeps priority over the default):
 //   'off'  — plugin inert; built-in rendering untouched.
-//   'wrap' — MutationObserver marks assistant seat nodes that contain the
-//            detection pattern with data-dsh-result-xml="1"; a CSS rule gives
-//            every markdown container inside such a seat white-space: pre-wrap
-//            + overflow-wrap: break-word. Add-only DOM touches on SEAT nodes
-//            (never React-owned nodes); known artifact: a mixed prose+XML
-//            message gets pre-wrap over its whole seat (documented in README).
 //   'card' — a shadow renderer for the keyed slot 'conversation.chat.node'
 //            (key 'assistant-step') replaces the built-in AssistantNodeView:
 //            detected text blocks become a structured card (status badge +
 //            summary via MarkdownText + collapsible raw body), other blocks
 //            keep basic MarkdownText semantics.
+// A saved value outside MODES (e.g. the removed 'wrap') falls back to the
+// default WITHOUT rewriting storage; the next toggle click overwrites the
+// stale value with a valid one.
 //
 // Card renderer registration strategy (the "reliable" choice, documented):
-// the shadow entry is REGISTERED ONLY WHILE mode === 'card'. In 'off'/'wrap'
-// the built-in renderer is not shadowed at all, so those modes never depend
-// on duplicating its contract (disclosure/reasoning slots/mentions).
+// the shadow entry is REGISTERED ONLY WHILE mode === 'card'. In 'off' the
+// built-in renderer is not shadowed at all, so that mode never depends on
+// duplicating its contract (disclosure/reasoning slots/mentions).
 // Shadowing mechanics: keyed-slot cells resolve to the LOWEST priority entry
 // (SlotCore.entriesOfSlot — "register at a different priority to shadow it
 // (lowest renders)"); the built-in assistant-step registers at priority 0, so
@@ -29,10 +26,20 @@
 // renders reasoning as a plain <details> and images via loadImage directly;
 // that fidelity loss is card-mode-only and documented in the README.
 //
+// Declaration-race fix (fiber re-import with the slot ALREADY declared): on
+// a hot-swap of client.js (or a server restart + reconnect) this fiber is
+// torn down and re-imported while the chat package has already declared
+// conversation.chat.node. The slots.inject callback below is kept as the
+// declaration-lifetime trigger (collapse → release, re-declaration → sync),
+// but registration must NOT wait for it: syncCardEntry also probes the slot
+// registry directly (ctx.slots.spec() — undefined while the slot is
+// undeclared), so the card registers regardless of load order and regardless
+// of whether the inject callback has fired yet.
+//
 // Hot-swap idempotence (dsh-client-hmr teardown+re-import of the fiber):
 // every side effect is installed under the plugin fiber — slots.inject /
-// slots.register ride the caller's ctx.effect, the observer and listeners are
-// removed in a ctx.effect cleanup, and the single <style> carries
+// slots.register ride the caller's ctx.effect, the listeners are removed in
+// a ctx.effect cleanup, and the single <style> carries
 // data-plugin="dsh-result-render" so removeOwnedStyles(id) (client-modules)
 // reclaims it on reload even if this fiber's disposer missed it. All state
 // lives in localStorage/DOM only.
@@ -50,20 +57,21 @@ window.__ModuleLoader__.load({
 		const PLUGIN_ID = 'dsh-result-render';
 		const MODE_KEY = 'dsh-result-render:mode';
 		const MODE_EVENT = 'dsh-result-render:mode-changed';
-		const MODES = ['off', 'wrap', 'card'];
+		const MODES = ['off', 'card'];
 		const DEFAULT_MODE = 'card';
-		const NEXT_MODE = { off: 'wrap', wrap: 'card', card: 'off' };
+		const NEXT_MODE = { off: 'card', card: 'off' };
+		// Icon-only button: the label lives in title/aria-label (and in the
+		// slot registration label), never as visible text.
 		const MODE_LABELS = {
-			off: 'XML-результат: выкл',
-			wrap: 'XML-результат: переносы',
-			card: 'XML-результат: карточка',
+			off: 'Карточки: выкл',
+			card: 'Карточки: вкл',
 		};
 		// Detection patterns — one regex per answer shape; extend this array to
 		// cover more strict XML answer blocks without touching the machinery.
 		const RESULT_PATTERNS = [
 			/<result\s+status=/,
 		];
-		const MARK_ATTR = 'data-dsh-result-xml';
+		const CHAT_NODE_SLOT = 'conversation.chat.node';
 		// Keyed-slot cell winner is the LOWEST priority (entriesOfSlot); the
 		// built-in assistant-step sits at priority 0, so any negative value
 		// shadows it without colliding (same key + same priority would throw).
@@ -72,6 +80,10 @@ window.__ModuleLoader__.load({
 		function readMode() {
 			try {
 				const value = window.localStorage.getItem(MODE_KEY);
+				// Values outside MODES (a saved 'wrap' from an older version,
+				// any corrupt string) fall back to the default; storage is NOT
+				// rewritten here (readMode stays side-effect free), the next
+				// toggle click overwrites the stale value.
 				return MODES.includes(value) ? value : DEFAULT_MODE;
 			} catch {
 				return DEFAULT_MODE;
@@ -94,10 +106,10 @@ window.__ModuleLoader__.load({
 		//#region styles
 		const STYLE_CSS_ID = `${PLUGIN_ID}/style`;
 		const CSS = `
-[data-dsh-result-xml] [class*="markdown"]{white-space:pre-wrap;overflow-wrap:break-word}
-.dsh-rr-toggle{box-sizing:border-box;font:inherit;font-size:12px;line-height:18px;display:inline-flex;align-items:center;height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap;transition:background-color .12s,color .12s}
+.dsh-rr-toggle{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color .12s,color .12s}
 .dsh-rr-toggle:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .dsh-rr-toggle[data-mode="off"]{opacity:.6}
+.dsh-rr-toggle>svg{display:block}
 .dsh-rr-root{min-width:0}
 .dsh-rr-body{display:flex;flex-direction:column;gap:8px;min-width:0}
 .dsh-rr-card{box-sizing:border-box;display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
@@ -139,74 +151,14 @@ window.__ModuleLoader__.load({
 		}
 		//#endregion
 
-		//#region wrap mode: seat marking observer
-		let observer = null;
-		let scanTimer;
-		let scanIsFrame = false;
-
-		function scanSeats() {
-			scanTimer = undefined;
-			if (observer === null) return;
-			const seats = document.querySelectorAll('[data-chat-flow-kind]');
-			for (const seat of seats) {
-				const marked = seat.getAttribute(MARK_ATTR) === '1';
-				const hit = matchesResultXml(seat.textContent);
-				if (hit && !marked) seat.setAttribute(MARK_ATTR, '1');
-				else if (!hit && marked) seat.removeAttribute(MARK_ATTR);
-			}
-		}
-
-		function scheduleScan() {
-			if (scanTimer !== undefined) return;
-			if (typeof requestAnimationFrame === 'function') {
-				scanIsFrame = true;
-				scanTimer = requestAnimationFrame(scanSeats);
-			} else {
-				scanIsFrame = false;
-				scanTimer = setTimeout(scanSeats, 16);
-			}
-		}
-
-		function cancelScan() {
-			if (scanTimer === undefined) return;
-			if (scanIsFrame) cancelAnimationFrame(scanTimer);
-			else clearTimeout(scanTimer);
-			scanTimer = undefined;
-		}
-
-		function clearWrapMarks() {
-			for (const seat of document.querySelectorAll(`[${MARK_ATTR}]`)) {
-				seat.removeAttribute(MARK_ATTR);
-			}
-		}
-
-		function startWrap() {
-			ensureStyle();
-			if (observer === null) {
-				try {
-					observer = new MutationObserver(scheduleScan);
-					observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-				} catch {
-					observer = null;
-				}
-			}
-			scheduleScan();
-		}
-
-		function stopWrap() {
-			if (observer !== null) {
-				observer.disconnect();
-				observer = null;
-			}
-			cancelScan();
-			clearWrapMarks();
-		}
-		//#endregion
-
 		//#region card mode: shadow assistant-step renderer
 		// The shadow entry exists only while mode === 'card' (see the header
 		// note): chatNodeDeclared tracks the conversation.chat.node declaration
 		// lifetime (slots.inject callback), cardDispose the active registration.
+		// Registration does NOT depend on the inject callback having fired
+		// first (re-import race): chatSlotDeclared probes the registry via
+		// ctx.slots.spec() as well, so an already-declared slot registers the
+		// card on the very first sync of the fresh generation.
 		let chatNodeDeclared = false;
 		let cardDispose = null;
 
@@ -221,20 +173,33 @@ window.__ModuleLoader__.load({
 			}
 		}
 
+		function chatSlotDeclared(ctx) {
+			if (chatNodeDeclared) return true;
+			try {
+				// SlotCore.spec: undefined while the slot is undeclared, the
+				// dispatch spec object once the chat package declared it.
+				return ctx.slots.spec(CHAT_NODE_SLOT) !== undefined;
+			} catch {
+				return false;
+			}
+		}
+
 		function syncCardEntry(ctx) {
 			const want = readMode() === 'card';
-			if (want && chatNodeDeclared && cardDispose === null) {
-				try {
-					cardDispose = ctx.slots.register({
-						name: 'conversation.chat.node',
-						key: 'assistant-step',
-						priority: SHADOW_PRIORITY,
-					}, ResultAssistantView);
-				} catch (error) {
-					console.error('[dsh-result-render] failed to register the assistant-step shadow renderer:', error);
-				}
-			} else if (!want) {
+			if (!want) {
 				releaseCardEntry();
+				return;
+			}
+			if (cardDispose !== null) return;
+			if (!chatSlotDeclared(ctx)) return;
+			try {
+				cardDispose = ctx.slots.register({
+					name: CHAT_NODE_SLOT,
+					key: 'assistant-step',
+					priority: SHADOW_PRIORITY,
+				}, ResultAssistantView);
+			} catch (error) {
+				console.error('[dsh-result-render] failed to register the assistant-step shadow renderer:', error);
 			}
 		}
 
@@ -391,6 +356,27 @@ window.__ModuleLoader__.load({
 		//#endregion
 
 		//#region mode toggle
+		// Inline SVG "card" glyph (rounded rectangle + text lines) — no
+		// external resources, currentColor inherits the button color.
+		function CardIcon() {
+			return h(
+				'svg',
+				{
+					width: 16,
+					height: 16,
+					viewBox: '0 0 24 24',
+					fill: 'none',
+					stroke: 'currentColor',
+					strokeWidth: 1.7,
+					strokeLinecap: 'round',
+					strokeLinejoin: 'round',
+					'aria-hidden': 'true',
+				},
+				h('rect', { x: 3.2, y: 4.7, width: 17.6, height: 14.6, rx: 2.6 }),
+				h('path', { d: 'M7 9.6h10M7 13h10M7 16.4h5.6' }),
+			);
+		}
+
 		function ModeToggle() {
 			const [mode, setMode] = React.useState(readMode);
 			React.useEffect(() => {
@@ -414,6 +400,8 @@ window.__ModuleLoader__.load({
 				setMode(next);
 			}
 			const label = MODE_LABELS[mode] ?? MODE_LABELS[DEFAULT_MODE];
+			// Icon-only button: state is carried by data-mode (CSS opacity for
+			// 'off') and announced through title/aria-label.
 			return h('button', {
 				type: 'button',
 				className: 'dsh-rr-toggle',
@@ -421,7 +409,7 @@ window.__ModuleLoader__.load({
 				title: label,
 				'aria-label': label,
 				onClick,
-			}, label);
+			}, h(CardIcon));
 		}
 		//#endregion
 
@@ -431,8 +419,6 @@ window.__ModuleLoader__.load({
 			// Mode effects applied immediately on every change (toggle click in
 			// this tab, or another tab's localStorage write), no page reload.
 			const applyModeEffects = () => {
-				if (readMode() === 'wrap') startWrap();
-				else stopWrap();
 				syncCardEntry(ctx);
 			};
 			applyModeEffects();
@@ -451,11 +437,14 @@ window.__ModuleLoader__.load({
 				),
 			);
 
-			// Wait for the conversation.chat.node declaration (the chat package
-			// owns it), then keep the card shadow entry in sync with the mode.
-			// The callback re-runs on every declaration lifetime (collapse →
-			// re-declaration), so hot-swap and view switches re-arm cleanly.
-			ctx.slots.inject('conversation.chat.node', () => {
+			// Declaration-lifetime trigger for conversation.chat.node (the chat
+			// package owns it): the callback re-runs on every declaration
+			// lifetime (collapse → re-declaration), so hot-swap and view
+			// switches re-arm cleanly. Registration itself does NOT wait for
+			// this callback — syncCardEntry probes the registry directly, which
+			// survives a re-import of this fiber while the slot is already
+			// declared (the inject callback may not re-fire in that window).
+			ctx.slots.inject(CHAT_NODE_SLOT, () => {
 				chatNodeDeclared = true;
 				syncCardEntry(ctx);
 				return () => {
@@ -465,14 +454,13 @@ window.__ModuleLoader__.load({
 			});
 
 			// Fiber teardown (hot-swap reload / unload): detach every listener,
-			// stop the observer, drop the shadow registration and remove the
-			// style tag this fiber created. dsh-client-hmr additionally runs
-			// removeOwnedStyles(id) (data-plugin=PLUGIN_ID) around reload, so a
-			// style already reclaimed here is simply skipped.
+			// drop the shadow registration and remove the style tag this fiber
+			// created. dsh-client-hmr additionally runs removeOwnedStyles(id)
+			// (data-plugin=PLUGIN_ID) around reload, so a style already
+			// reclaimed here is simply skipped.
 			ctx.effect(() => () => {
 				window.removeEventListener(MODE_EVENT, onModeChanged);
 				window.removeEventListener('storage', onStorage);
-				stopWrap();
 				releaseCardEntry();
 				disposeStyle();
 			});
