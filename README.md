@@ -17,12 +17,11 @@ Without this plugin the common markdown pipeline renders such a block as one
 collapsed line: CommonMark treats unfenced multi-line XML as a single HTML
 block, and the markdown container CSS does not set `white-space`, so the
 browser collapses every newline. The plugin detects `<result status=…>` text
-and renders it readably — as a structured card (default) or by preserving the
-original line breaks. The DSH core is never modified: only slot registrations
-and additive DOM attributes on seat nodes.
+and renders it readably — as a structured card (default). The DSH core is
+never modified: only slot registrations (plus one owned `<style>` tag).
 
 After installation, subagent XML answers (`<result status=…>`) render as a
-structured card (or with preserved line breaks) instead of one collapsed line.
+structured card instead of one collapsed line.
 
 ## Marketplace listing
 
@@ -41,10 +40,6 @@ Category: Sessions & Messages — Message enhancements
 
 ## Screenshots
 
-`wrap` mode — original line breaks preserved:
-
-![wrap mode](screenshots/wrap.png)
-
 `card` mode (default) — structured card:
 
 ![card mode](screenshots/card.png)
@@ -57,25 +52,30 @@ Category: Sessions & Messages — Message enhancements
 
 The mode is stored in `localStorage['dsh-result-render:mode']`. If nothing is
 saved (or the saved value is not one of the modes below), the default `card`
-applies; a value saved by the user keeps priority over the default.
+applies; a value saved by the user keeps priority over the default. Values
+saved by older versions outside the current set (e.g. the removed `wrap`) are
+treated as the default; the stale value is not rewritten on read — the next
+toggle click overwrites it.
 
 | Mode | Behavior |
 |---|---|
 | `card` (default) | A shadow renderer for the keyed slot `conversation.chat.node` (key `assistant-step`, priority `-100` — the lowest priority wins the cell) replaces the built-in assistant view: a text block matching the detection becomes a card (status badge + `<summary>` rendered as markdown + a collapsible `<details>` with the full raw text); the remaining blocks keep basic `MarkdownText`/`JsonBlock` semantics. |
-| `wrap` | A MutationObserver marks chat line seat nodes (`[data-chat-flow-kind]`) whose text matches the detection with `data-dsh-result-xml="1"`; a CSS rule gives every markdown container inside such a seat `white-space: pre-wrap; overflow-wrap: break-word`, preserving the original line breaks. React-owned nodes are never mutated — only attributes are added to seats. |
 | `off` | The plugin is inert; built-in rendering is untouched. |
 
 ### Toggle
 
-A button in the `conversation.input.left` slot (composer area) cycles
-`off → wrap → card → off` and shows the current mode. Switching applies
-immediately, without a page reload: the observer / card entry are rebuilt on
-the `dsh-result-render:mode-changed` event and on the `storage` event (a write
-from another tab).
+An icon button in the `conversation.input.left` slot (composer area): an
+inline SVG "card" glyph (rounded rectangle with text lines), no visible text
+label. The current state is announced through `title`/`aria-label`
+(`«Карточки: вкл»` / `«Карточки: выкл»`) and carried by `data-mode` — the
+`off` state renders the icon dimmed (opacity). One click cycles
+`off → card → off`. Switching applies immediately, without a page reload: the
+card entry is rebuilt on the `dsh-result-render:mode-changed` event and on the
+`storage` event (a write from another tab).
 
-The card renderer is registered **only** while the mode is `card`: in
-`off`/`wrap` the built-in view is not shadowed at all, so those modes never
-depend on duplicating the built-in renderer's contract.
+The card renderer is registered **only** while the mode is `card`: in `off`
+the built-in view is not shadowed at all, so that mode never depends on
+duplicating the built-in renderer's contract.
 
 ### Detection
 
@@ -113,10 +113,16 @@ link dependency:
   (`window.__ModuleLoader__.load`).
 - Hot-swap idempotence (`dsh-client-hmr` teardown + re-import of the fiber):
   slots go through `ctx.slots.inject`/`register` (torn down by the fiber
-  cascade), the observer and listeners are removed in the `ctx.effect`
-  cleanup, the single `<style data-plugin="dsh-result-render" …>` is removed
-  on dispose and additionally reclaimed by `removeOwnedStyles(id)`; all state
-  lives in `localStorage`/DOM only.
+  cascade), the listeners are removed in the `ctx.effect` cleanup, the single
+  `<style data-plugin="dsh-result-render" …>` is removed on dispose and
+  additionally reclaimed by `removeOwnedStyles(id)`; all state lives in
+  `localStorage`/DOM only.
+- Re-import race fix: the card registration does NOT wait for the
+  `slots.inject('conversation.chat.node')` callback — `syncCardEntry` probes
+  the slot registry directly (`ctx.slots.spec()`, undefined while the slot is
+  undeclared), so a fiber re-imported while the slot is already declared
+  registers the shadow entry on the very first sync, independent of load
+  order.
 
 ## Known limitations
 
@@ -126,10 +132,7 @@ link dependency:
   not rendered (reasoning becomes a plain `<details>`, images go through the
   direct `loadImage` path with a text fallback). The shadow entry also depends
   on the built-in `node.data` contract, which may drift after DSH upgrades;
-  `wrap`/`off` are the fallback modes.
-- **Wrap-mode artifact.** In a mixed message (prose + XML) the `pre-wrap` rule
-  applies to the whole seat container, so plain prose in the same message also
-  gets hard line breaks.
+  `off` is the fallback mode.
 
 ## License
 
@@ -144,7 +147,7 @@ Design source and evidence: the task spec at
 
 Клиентский плагин DSH (Web GUI): делает XML-ответы субагентов
 `<result status="…"><summary>…</summary>…</result>` читабельными в чате. Ядро
-DSH не меняет — только слоты и аддитивная DOM-разметка сид-узлов.
+DSH не меняет — только регистрации слотов (плюс один собственный `<style>`).
 
 **Режимы** (`localStorage['dsh-result-render:mode']`, по умолчанию `card`;
 сохранённое пользователем значение имеет приоритет над дефолтом):
@@ -154,15 +157,19 @@ DSH не меняет — только слоты и аддитивная DOM-р
   карточкой (бейдж `status` + `summary` через `MarkdownText` + сворачиваемый
   `<details>` с полным текстом), остальные блоки — `MarkdownText`/`JsonBlock` с
   базовой семантикой. Регистрируется **только** в режиме `card`.
-- `wrap` — MutationObserver размечает сид-узлы строк чата
-  (`[data-chat-flow-kind]`) атрибутом `data-dsh-result-xml="1"`; CSS-правило
-  `[data-dsh-result-xml] [class*="markdown"] { white-space: pre-wrap;
-  overflow-wrap: break-word; }` сохраняет переносы. React-узлы не мутируются.
 - `off` — плагин инертен.
 
-**Тоггл**: кнопка в слоте `conversation.input.left`, цикл
-`off → wrap → card → off`; смена применяется немедленно (событие
-`dsh-result-render:mode-changed` + `storage` из другой вкладки), без reload.
+Сохранённое значение вне текущего набора режимов (например, удалённый `wrap`)
+трактуется как дефолт; при чтении хранилище НЕ перезаписывается — следующее
+нажатие тоггла перезапишет устаревшее значение валидным.
+
+**Тоггл**: icon-кнопка в слоте `conversation.input.left` (composer area):
+inline-SVG глиф «карточка» (скруглённый прямоугольник со строками), без
+видимой текстовой метки; состояние анонсируется через `title`/`aria-label`
+(`«Карточки: вкл»` / `«Карточки: выкл»`) и несётся атрибутом `data-mode` (в
+`off` иконка приглушена — opacity). Цикл: `off → card → off`; смена
+применяется немедленно (событие `dsh-result-render:mode-changed` + `storage`
+из другой вкладки), без reload.
 
 **Детект**: константа-массив `RESULT_PATTERNS` в `client.js` (сейчас:
 `/<result\s+status=/`) — расширять без остальной machinery.
@@ -176,8 +183,7 @@ DSH не меняет — только слоты и аддитивная DOM-р
 **Ограничения**: в режиме `card` встроенный контракт не воспроизводится
 (mentions/labels, встроенный reasoning-disclosure и галерея изображений —
 документированный компромисс; reasoning — простой `<details>`, изображения —
-через `loadImage` напрямую); в `wrap`-режиме в смешанных сообщениях (проза +
-XML) pre-wrap действует на весь контейнер сид-узла.
+через `loadImage` напрямую); fallback-режим — `off`.
 
 **License**: MIT. Спека и доказательства:
 `/home/inqus/.dsh-artifacts/readable-results-20261212/spec.md`.
