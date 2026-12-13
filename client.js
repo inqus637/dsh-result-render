@@ -7,8 +7,10 @@
 //   'card' — a shadow renderer for the keyed slot 'conversation.chat.node'
 //            (key 'assistant-step') replaces the built-in AssistantNodeView:
 //            detected text blocks become a structured card (status badge +
-//            summary via MarkdownText + collapsible raw body), other blocks
-//            keep basic MarkdownText semantics.
+//            summary via MarkdownText + collapsible raw body); a prose tail
+//            after the closing </result> tag renders as a separate visible
+//            MarkdownText block below the card, other blocks keep basic
+//            MarkdownText semantics.
 // A saved value outside MODES (e.g. the removed 'wrap') falls back to the
 // default WITHOUT rewriting storage; the next toggle click overwrites the
 // stale value with a valid one.
@@ -212,6 +214,25 @@ window.__ModuleLoader__.load({
 			};
 		}
 
+		// Splits a detected block at the FIRST closing </result> tag
+		// (case-insensitive): xmlPart runs up to and INCLUDING that tag (the
+		// card parses status/summary from it alone), rest is the trimmed
+		// trailing prose — the closing message's paragraph after the XML,
+		// rendered as a visible markdown block below the card instead of
+		// hiding inside the collapsed raw body. Without a closing tag (e.g.
+		// a still-streaming partial block) rest stays empty and the whole
+		// text goes to the card as before.
+		function splitResultXml(text) {
+			const value = String(text ?? '');
+			const closing = /<\/result>/i.exec(value);
+			if (closing === null) return { xmlPart: value, rest: '' };
+			const end = closing.index + closing[0].length;
+			return {
+				xmlPart: value.slice(0, end),
+				rest: value.slice(end).trim(),
+			};
+		}
+
 		function ResultCard({ text, streaming }) {
 			const parsed = React.useMemo(() => parseResultXml(text), [text]);
 			return h('div', { className: 'dsh-rr-card' },
@@ -300,11 +321,21 @@ window.__ModuleLoader__.load({
 					continue;
 				}
 				switch (block.kind) {
-					case 'text':
-						rendered.push(matchesResultXml(block.text)
-							? h(ResultCard, { key: i, text: block.text, streaming })
-							: h(MarkdownText, { key: i, text: block.text, streaming }));
+					case 'text': {
+						if (!matchesResultXml(block.text)) {
+							rendered.push(h(MarkdownText, { key: i, text: block.text, streaming }));
+							break;
+						}
+						// Card renders the XML part only; a prose tail after
+						// the closing </result> tag becomes a separate visible
+						// markdown block below the card (not a hidden <pre>).
+						const split = splitResultXml(block.text);
+						rendered.push(h(ResultCard, { key: i, text: split.xmlPart, streaming }));
+						if (split.rest !== '') {
+							rendered.push(h(MarkdownText, { key: `${i}:tail`, text: split.rest, streaming }));
+						}
 						break;
+					}
 					case 'reasoning':
 						if (String(block.text ?? '').trim() !== '') {
 							rendered.push(h('details', { key: i, className: 'dsh-rr-reasoning' },

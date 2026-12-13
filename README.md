@@ -59,7 +59,7 @@ toggle click overwrites it.
 
 | Mode | Behavior |
 |---|---|
-| `card` (default) | A shadow renderer for the keyed slot `conversation.chat.node` (key `assistant-step`, priority `-100` — the lowest priority wins the cell) replaces the built-in assistant view: a text block matching the detection becomes a card (status badge + `<summary>` rendered as markdown + a collapsible `<details>` with the full raw text); the remaining blocks keep basic `MarkdownText`/`JsonBlock` semantics. |
+| `card` (default) | A shadow renderer for the keyed slot `conversation.chat.node` (key `assistant-step`, priority `-100` — the lowest priority wins the cell) replaces the built-in assistant view: a text block matching the detection becomes a card (status badge + `<summary>` rendered as markdown + a collapsible `<details>` with the full raw text) — the card renders the XML part only (up to and including the first `</result>` tag); a text tail after `</result>` renders as a separate markdown block below the card; the remaining blocks keep basic `MarkdownText`/`JsonBlock` semantics. |
 | `off` | The plugin is inert; built-in rendering is untouched. |
 
 ### Toggle
@@ -155,8 +155,11 @@ DSH не меняет — только регистрации слотов (пл
 - `card` — shadow-рендерер keyed-слота `conversation.chat.node` (ключ
   `assistant-step`, priority `-100`): совпавший с детектом text-блок становится
   карточкой (бейдж `status` + `summary` через `MarkdownText` + сворачиваемый
-  `<details>` с полным текстом), остальные блоки — `MarkdownText`/`JsonBlock` с
-  базовой семантикой. Регистрируется **только** в режиме `card`.
+  `<details>` с полным текстом) — карточка рендерит XML-часть (до первого
+  закрывающего `</result>` включительно); текстовый хвост после `</result>`
+  рендерится markdown-блоком под карточкой; остальные блоки —
+  `MarkdownText`/`JsonBlock` с базовой семантикой. Регистрируется **только**
+  в режиме `card`.
 - `off` — плагин инертен.
 
 Сохранённое значение вне текущего набора режимов (например, удалённый `wrap`)
